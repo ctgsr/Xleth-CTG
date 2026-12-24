@@ -10,13 +10,20 @@ Xleth is a **Windows-only** application with three build layers:
 
 ## What CI checks
 
-Every pull request and every push to `main` runs [.github/workflows/ci.yml](.github/workflows/ci.yml), which has three jobs (all pinned to `windows-2022` — the VS 2022 generator and its bundled CMake 3.x are load-bearing):
+Two workflows:
+
+- **[Linux](.github/workflows/linux.yml)**, on every push to `linux-port` and `ci/**` and on every pull request: builds with `build.sh` inside `shell.nix` and runs the engine, bridge and interface tests. The compositor tests run on a software Vulkan driver; there is no audio device.
+- **[Windows](.github/workflows/ci.yml)**, on pull requests to `linux-port`, every Monday, and by hand (Actions > Windows > Run workflow). It takes over two hours.
+
+Engine tests that cannot pass are listed in [engine/known-ctest-failures.json](engine/known-ctest-failures.json); an entry with `"on"` counts only on those CI platforms.
+
+The Windows workflow has three jobs (all pinned to `windows-2022` — the VS 2022 generator and its bundled CMake 3.x are load-bearing):
 
 1. **Engine + bridge (MSVC x64)** — *gating.* Configures and builds the full CMake project (engine libraries, scanner, editor-host, and the engine test executables), then builds the bridge addon with cmake-js and verifies `xleth_native.node` was produced. If this job is red, the PR broke the native build. It then runs `ctest`, which fails the job on any red that is not listed (with a reason and a date) in [engine/known-ctest-failures.json](engine/known-ctest-failures.json); listed tests are excluded, so delete the entry when you fix the test.
 2. **Bridge contract tests** — runs `bridge/run_contract_tests.js` against the addon the first job built. It fails on any red that is not listed in [bridge/known-failures.json](bridge/known-failures.json) (a listed test that now passes is reported so its entry can go; `flaky` entries get one retry). GitHub's Windows runners have no audio device, so most scripts cannot run there: the runner reports them as **skipped**, never as passed, and the log and job summary say how many ("N of M bridge tests SKIPPED: no audio device").
-3. **UI (Vite build + vitest)** — the Vite production build is *gating*; the vitest suite runs on every PR but is currently **non-blocking** because it has known pre-existing failures (see `AUDIT.md` §3.5). A red vitest step is visible in the job log but does not fail the workflow. Once the suite is green, the `continue-on-error` line in the workflow should be removed so tests gate merges too.
+3. **UI (Vite build + vitest)** — both are *gating*.
 
-The first CI run on a cold cache is slow (~1–2 h) because vcpkg compiles FFmpeg from source; compiled packages are stored in the GitHub Actions cache, so subsequent runs skip that.
+Compiled vcpkg packages (FFmpeg) are kept in the GitHub Actions cache, so only the first run builds them.
 
 ## Reproducing CI locally
 
@@ -64,7 +71,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 **Bridge (contract scripts):** `npm test` in `bridge/` runs every `test_*.js` script in the directory sequentially (each in its own node process) plus the compiled `test_export_naming.exe` (a C++ unit test built by the bridge's cmake-js build — it is *not* one of the 46 engine CTest targets). Individual scripts are still available via `npm run test:phase1`, `npm run test:transport`, etc.
 
-**UI unit tests (vitest):** `npm test` in `ui/` runs the vitest suite (`vitest run`, jsdom/node components). This is the suite CI runs (currently non-blocking — see "What CI checks" above).
+**UI unit tests (vitest):** `npm test` in `ui/` runs the vitest suite (`vitest run`, jsdom/node components). This is the suite CI runs (see "What CI checks" above).
 
 **UI Electron main-process smoke (`ui/tests/smoke`):** a Playwright suite that launches the *real* Electron app (`ui/main.js`) — forking the engine worker and driving the actual preload/IPC/worker stack, nothing stubbed — and asserts three things: the app boots without throwing, the forked engine worker reaches "ready", and a real read-only IPC round-trip (`timeline.getBPM`) completes. It exists so the planned `ui/main.js` decomposition (AUDIT.md S5) has a baseline that fails loudly if boot, worker startup, or the IPC round-trip regresses. Because it drives the built UI, run a UI build first:
 

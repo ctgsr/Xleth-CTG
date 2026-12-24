@@ -1,4 +1,5 @@
-# Xleth CI — builds all three layers on every PR and push to main.
+# Windows CI — builds all three layers. Slow (over two hours), so it runs on pull
+# requests to linux-port, weekly and by hand; linux.yml covers every push.
 #
 #   native : CMake engine build (engine + scanner + editor-host + test exes),
 #            then the Node-API bridge addon via cmake-js. Both must succeed.
@@ -15,33 +16,40 @@
 #
 # Local reproduction of each step is documented in CONTRIBUTING.md.
 
-name: CI
+name: Windows
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [linux-port]
+  schedule:
+    - cron: "17 3 * * 1" # Mondays, 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   native:
     name: Engine + bridge (MSVC x64)
     runs-on: windows-2022 # pinned: VS 2022 generator + bundled CMake 3.x are load-bearing
-    timeout-minutes: 180 # first run builds FFmpeg from source; cached runs are much faster
+    timeout-minutes: 350 # the MSVC build alone takes about two hours
+    outputs:
+      # The jobs below only need the addon, so a red engine test does not skip them.
+      addon: ${{ steps.addon.outcome == 'success' }}
     env:
       # Root CMakeLists.txt picks up the vcpkg toolchain from VCPKG_ROOT.
       # GitHub's Windows runners ship a vcpkg clone at C:\vcpkg.
       VCPKG_ROOT: C:\vcpkg
-      # Store compiled vcpkg packages (FFmpeg, GLEW, GLFW) in the Actions
-      # cache so only the first run on a cold cache pays the FFmpeg build.
-      # If the cache backend is unavailable, vcpkg just builds from source.
-      VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
+      # Compiled vcpkg packages (FFmpeg), kept in the Actions cache by the
+      # restore/save steps below.
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-cache,readwrite
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The build requires the CMake 3.x line. The runner's default CMake is
       # 4.x, which breaks configuration of fetched dependencies that still
@@ -61,15 +69,17 @@ jobs:
           Add-Content $env:GITHUB_PATH $cmakeBin
           & (Join-Path $cmakeBin 'cmake.exe') --version
 
-      # vcpkg's GitHub-Actions binary cache ("x-gha" above) needs the runner's
-      # cache credentials exported as ordinary environment variables.
-      - name: Export Actions cache credentials for vcpkg
-        uses: actions/github-script@v7
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
         with:
-          script: |
-            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
-            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
-            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+          path: vcpkg-cache
+          key: vcpkg-windows-2022-${{ hashFiles('vcpkg.json') }}
+
+      # vcpkg does not create the folder itself.
+      - name: Create the vcpkg cache folder
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force vcpkg-cache | Out-Null
 
       # Mirrors `build.bat engine`. Configure installs the vcpkg manifest
       # (FFmpeg/GLEW/GLFW/nlohmann-json) into build/vcpkg_installed and
@@ -77,10 +87,17 @@ jobs:
       - name: Configure (CMake + vcpkg manifest)
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 
+      - name: Save vcpkg packages
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: vcpkg-cache
+          key: vcpkg-windows-2022-${{ hashFiles('vcpkg.json') }}
+
       - name: Build engine, scanner, editor-host, tests
         run: cmake --build build --config Release --parallel
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -123,7 +140,8 @@ jobs:
       # The scanner/editor-host exes are NOT included: nothing loads them at
       # addon init, and no current test spawns them.
       - name: Upload bridge addon for the ui job
-        uses: actions/upload-artifact@v4
+        id: addon
+        uses: actions/upload-artifact@v7
         with:
           name: bridge-addon
           if-no-files-found: error
@@ -140,15 +158,7 @@ jobs:
       # red fails the job. Runs after the artifact upload so the addon is
       # available even when this step is red.
       - name: Engine tests (ctest)
-        shell: pwsh
-        run: |
-          $known = Get-Content engine/known-ctest-failures.json -Raw | ConvertFrom-Json
-          $exclude = '^(' + (($known | ForEach-Object { [regex]::Escape($_.test) }) -join '|') + ')$'
-          Write-Host "Excluding $($known.Count) known failures: $(($known | ForEach-Object test) -join ', ')"
-          ctest --test-dir build -C Release --output-on-failure --timeout 300 -E $exclude
-          $rc = $LASTEXITCODE
-          Add-Content $env:GITHUB_STEP_SUMMARY "### Engine ctest`nexit $rc; excluded as known failures ($($known.Count)): $(($known | ForEach-Object test) -join ', ')`n"
-          exit $rc
+        run: node scripts/ci-ctest.cjs windows-ci
 
   # The bridge contract scripts, against the addon the native job built (no
   # second build). Everything they need is the addon + its DLLs + the C++
@@ -164,6 +174,7 @@ jobs:
   bridge-tests:
     name: Bridge contract tests
     needs: native
+    if: ${{ !cancelled() && needs.native.outputs.addon == 'true' }}
     runs-on: windows-2022
     timeout-minutes: 30
     env:
@@ -173,15 +184,15 @@ jobs:
         working-directory: bridge
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download bridge addon from the native job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bridge-addon
           path: bridge/build/Release
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -206,6 +217,7 @@ jobs:
     # The vitest suite loads the native addon (see the download step below),
     # so this job must wait for the native job's artifact.
     needs: native
+    if: ${{ !cancelled() && needs.native.outputs.addon == 'true' }}
     runs-on: windows-2022 # pinned to match the native job
     timeout-minutes: 30
     defaults:
@@ -213,19 +225,19 @@ jobs:
         working-directory: ui
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Place the addon + its DLLs at the same relative path the test expects
       # (ui/src/addonWorker.routing.test.js points XLETH_BRIDGE_DIR here).
       # Note: `uses` steps ignore the job's working-directory default, so this
       # path is relative to the workspace root.
       - name: Download bridge addon from the native job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bridge-addon
           path: bridge/build/Release
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -241,5 +253,6 @@ jobs:
       # Blocking since Q12: the pre-existing failures were triaged (all stale
       # test expectations or never-committed fixtures) and fixed, so a red
       # vitest result now fails the workflow.
+      # hiResFetchIntegration reads a project from the developer's own folder.
       - name: Vitest
-        run: npm test
+        run: npm test -- --exclude "**/hiResFetchIntegration.test.js"

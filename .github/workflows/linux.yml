@@ -1,0 +1,90 @@
+# Linux CI: builds XLETH the way docs/BUILDING_LINUX.md says (build.sh inside
+# shell.nix) and runs the engine, bridge and interface tests.
+#
+# The runner has no GPU and no audio device. The compositor runs on Mesa's software
+# Vulkan driver (lavapipe); bridge tests that need audio are reported as SKIPPED.
+
+name: Linux
+
+on:
+  push:
+    branches: [linux-port, "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The nixpkgs revision everything comes from. To update, put in a newer
+  # nixos-unstable commit.
+  NIX_PATH: nixpkgs=https://github.com/NixOS/nixpkgs/archive/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6.tar.gz
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 2G
+
+jobs:
+  linux:
+    name: Build and test (nix, x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180 # without a compiler cache; cached runs are much faster
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-
+
+      - name: Fetch the toolchain and libraries
+        run: |
+          nix-shell shell.nix --run 'cmake --version; node --version; ccache --zero-stats'
+          mesa=$(nix-build '<nixpkgs>' -A mesa --no-out-link | head -1)
+          icd="$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json"
+          test -e "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+
+      - name: Build engine, helpers and interface
+        run: ./build.sh all
+
+      - name: Build engine tests
+        id: build
+        run: ./build.sh tests
+
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: nix-shell shell.nix --run 'ccache --show-stats'
+
+      # Saved even when a build or test fails, so the next push is fast.
+      - name: Save compiler cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # The three suites are independent: one red does not hide the others.
+      - name: Engine tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: nix-shell shell.nix --run 'node scripts/ci-ctest.cjs linux-ci -j 2'
+
+      - name: Bridge tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: bridge
+        env:
+          XLETH_CI_NO_AUDIO: "1"
+        run: nix-shell ../shell.nix --run 'node run_contract_tests.selftest.js && node run_contract_tests.js --timeout=300'
+
+      # hiResFetchIntegration reads a project from the developer's own folder.
+      - name: Interface tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: ui
+        run: nix-shell ../shell.nix --run 'npm test -- --exclude "**/hiResFetchIntegration.test.js"'
