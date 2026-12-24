@@ -18,5 +18,72 @@
     "test": "test_real_render",
     "reason": "fail-fast crash 0xc0000409; also hardcodes the dev machine's project path (needs --project <dir> elsewhere)",
     "date": "2026-11-20"
+  },
+  {
+    "test": "test_effects",
+    "reason": "compared bit for bit with values recorded from another compiler and maths library (legacy distortion mode)",
+    "date": "2026-12-24",
+    "on": [
+      "linux-ci",
+      "windows-ci"
+    ]
+  },
+  {
+    "test": "test_sampler_modulation",
+    "reason": "compared bit for bit with values recorded from another compiler and maths library (TUBE)",
+    "date": "2026-12-24",
+    "on": [
+      "linux-ci",
+      "windows-ci"
+    ]
+  },
+  {
+    "test": "test_varimu_compressor",
+    "reason": "speed limit: one instance must stay under 5 % of a core, which CI machines miss",
+    "date": "2026-12-24",
+    "on": [
+      "linux-ci",
+      "windows-ci"
+    ]
+  },
+  {
+    "test": "test_resonance_core",
+    "reason": "compared bit for bit with values recorded from another compiler and maths library (T-A fixture hashes), plus a timing ratio; passes on Windows",
+    "date": "2026-12-24",
+    "on": [
+      "linux-ci"
+    ]
+  },
+  {
+    "test": "test_sample_bank_lifetime",
+    "reason": "speed dependent: counts the audio blocks rendered while banks are swapped; passes on Windows",
+    "date": "2026-12-24",
+    "on": [
+      "linux-ci"
+    ]
+  },
+  {
+    "test": "test_snapshot_transition",
+    "reason": "needs a GPU: D3D11 device creation fails on the runner's Microsoft Basic Render Driver; runs in the Linux job",
+    "date": "2026-12-24",
+    "on": [
+      "windows-ci"
+    ]
+  },
+  {
+    "test": "test_landing_render",
+    "reason": "needs a GPU: D3D11 device creation fails on the runner's Microsoft Basic Render Driver; runs in the Linux job",
+    "date": "2026-12-24",
+    "on": [
+      "windows-ci"
+    ]
+  },
+  {
+    "test": "test_landing_floor",
+    "reason": "needs a GPU: D3D11 device creation fails on the runner's Microsoft Basic Render Driver; runs in the Linux job",
+    "date": "2026-12-24",
+    "on": [
+      "windows-ci"
+    ]
   }
 ]
