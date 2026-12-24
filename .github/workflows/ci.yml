@@ -19,7 +19,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/**"]
   pull_request:
 
 concurrency:
@@ -30,7 +30,7 @@ jobs:
   native:
     name: Engine + bridge (MSVC x64)
     runs-on: windows-2022 # pinned: VS 2022 generator + bundled CMake 3.x are load-bearing
-    timeout-minutes: 180 # first run builds FFmpeg from source; cached runs are much faster
+    timeout-minutes: 350 # the full MSVC build does not fit in 3 h
     env:
       # Root CMakeLists.txt picks up the vcpkg toolchain from VCPKG_ROOT.
       # GitHub's Windows runners ship a vcpkg clone at C:\vcpkg.
