@@ -38,6 +38,8 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 - **Exports cannot overwrite XLETH's own settings.** A page could aim a layout or diagnostic export at the settings file, which also lists the programs approved for Quick Launchers. The unused layout export that took any path is gone; the one with a save dialog stays.
 - **A crafted plugin file cannot stall the scan on Linux.** Reading its symbol names is limited in time and memory.
 - **Two vulnerable npm packages updated** (`cross-spawn`, `brace-expansion`).
+- **The app reports its real version.** The splash screen, logs and diagnostics said 1.1.0-beta; they say 1.3.1-beta now.
+- **`npm run dev:ui-kit` and `dev:clip-controls` work on Linux.** They set their flag with Windows syntax, so it never arrived.
 
 ---
 
