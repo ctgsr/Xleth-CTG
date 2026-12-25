@@ -7,6 +7,16 @@
 # import libraries, so the target_link_libraries lists need no platform branches.
 include_guard(DIRECTORY)
 
+# Off by default: a build with it crashes on a CPU without AVX2 and FMA.
+option(XLETH_AVX2 "Compile for CPUs with AVX2 and FMA" OFF)
+if(XLETH_AVX2)
+    if(MSVC)
+        add_compile_options(/arch:AVX2)
+    else()
+        add_compile_options(-mavx2 -mfma)
+    endif()
+endif()
+
 # Windows gives a program 1 MB of main-thread stack; the engine tests ask for more.
 # Linux gives 8 MB (ulimit -s) and does not take it from the link line.
 function(xleth_set_stack_size target bytes)

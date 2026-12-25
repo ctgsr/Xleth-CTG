@@ -23,6 +23,7 @@ Baseline: the 1.2.3-beta build (commit `e68d738`, 2026-09-20). There is no
 
 ### Added
 - **Linux port (NixOS).** `./build.sh` builds and `./build.sh run` starts XLETH natively: DXVK for the video compositor, ALSA/JACK audio, Linux VST3, VST2 and CLAP plugins. See `docs/BUILDING_LINUX.md`.
+- **Optional AVX2 build.** `XLETH_AVX2=1 ./build.sh` (CMake: `-DXLETH_AVX2=ON`) takes about 6-7% off the CPU time of the resonance suppressor and spectral EQ. Off by default: it needs a CPU with AVX2 and FMA.
 
 ### Changed
 - **Quick launchers ask before starting a program for the first time**, so a changed settings file cannot start one unnoticed.

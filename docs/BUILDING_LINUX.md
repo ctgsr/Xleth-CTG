@@ -15,6 +15,12 @@ CMake and npm download no binaries. `./build.sh --help` lists the other commands
 The first engine build takes a while and up to 2 GB of memory per job; `-j N` lowers
 the number of jobs.
 
+`XLETH_AVX2=1 ./build.sh` compiles for CPUs with AVX2 and FMA. The resonance suppressor
+and the EQ's spectral bands took about 6-7% less CPU time on a Ryzen 5 3600; the mix
+engine showed no clear difference. The audio is not bit-identical to a normal build.
+Such a build crashes on a CPU without them, so do not share it. Set it on every build:
+without it the next one goes back to the default.
+
 ## Other distributions
 
 Not tested. Install: a C++20 compiler, CMake 3.28+, Ninja, pkg-config, Node.js 24 with

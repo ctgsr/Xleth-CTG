@@ -10,6 +10,7 @@
 #   ./build.sh clean          delete the build folders
 #
 #   -j N                      parallel compile jobs (default: by cores and memory)
+#   XLETH_AVX2=1 ./build.sh   build for CPUs with AVX2 and FMA only (off by default)
 #
 # On NixOS (or with nix installed) everything comes from shell.nix. Elsewhere install
 # the packages listed in docs/BUILDING_LINUX.md first.
@@ -32,11 +33,12 @@ JOBS=$(nproc)
 [ "$JOBS" -lt 1 ] && JOBS=1
 
 command=all
-case "${1:-}" in ''|-j) ;; -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; *) command=$1; shift ;; esac
+case "${1:-}" in ''|-j) ;; -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; *) command=$1; shift ;; esac
 if [ "${1:-}" = -j ]; then JOBS=${2:?-j needs a number}; shift 2; fi
 
 read -ra CMAKE_COMMON <<< "${XLETH_CMAKE_SOURCES:-}"
 CMAKE_COMMON+=(-G Ninja -DCMAKE_BUILD_TYPE=Release)
+if [ "${XLETH_AVX2:-0}" = 1 ]; then CMAKE_COMMON+=(-DXLETH_AVX2=ON); else CMAKE_COMMON+=(-DXLETH_AVX2=OFF); fi
 [ -n "${XLETH_RPATH:-}" ] && CMAKE_COMMON+=("-DCMAKE_BUILD_RPATH=${XLETH_RPATH//:/;}")
 command -v ccache >/dev/null 2>&1 && CMAKE_COMMON+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
 
